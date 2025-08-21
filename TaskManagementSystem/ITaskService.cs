@@ -16,10 +16,12 @@ namespace TaskManagementSystem
     public class TaskService : ITaskService
     {
         private readonly string _connStr;
+        private readonly IWebHostEnvironment _webHostEnvironment;
 
-        public TaskService(ConnectionHelper connection)
+        public TaskService(ConnectionHelper connection, IWebHostEnvironment webHostEnvironment)
         {
             _connStr = connection.Default;
+            _webHostEnvironment = webHostEnvironment;
         }
 
         public List<TaskModel> GetAllTask(string searchTerm)
@@ -65,14 +67,14 @@ namespace TaskManagementSystem
 
         public TaskModel GetById(int id)
         {
-            TaskModel tasks=new TaskModel();
+            TaskModel tasks = new TaskModel();
             using (SqlConnection con = new SqlConnection(_connStr))
             {
                 SqlCommand cmd = new SqlCommand("[sp_GetTaskBYId]", con);
-                cmd.CommandType= CommandType.StoredProcedure;
+                cmd.CommandType = CommandType.StoredProcedure;
                 con.Open();
                 cmd.Parameters.AddWithValue("@TaskID", id);
-                SqlDataReader dr=cmd.ExecuteReader();
+                SqlDataReader dr = cmd.ExecuteReader();
                 while (dr.Read())
                 {
                     tasks.TaskID = id;
@@ -83,33 +85,44 @@ namespace TaskManagementSystem
                     tasks.TaskRemarks = dr["TaskRemarks"].ToString();
                     tasks.LastUpdatedOn = dr["LastUpdatedOn"] is DBNull ? (DateTime?)null : Convert.ToDateTime(dr["LastUpdatedOn"]);
                     tasks.CreatedOn = dr["CreatedOn"] is DBNull ? DateTime.Now : Convert.ToDateTime(dr["CreatedOn"]);
+                    tasks.TaskProofPath = dr["TaskProofPath"] == DBNull.Value ? null : dr["TaskProofPath"].ToString();
                 }
             }
             return tasks;
         }
         public void AddOrUpdate(TaskModel task)
         {
-            try
+            string ImgePath = null;
+            if (task.TaskProof != null && task.TaskProof.Length > 0)
             {
-                using (SqlConnection con = new SqlConnection(_connStr))
+                string UploadsFolder = Path.Combine(_webHostEnvironment.WebRootPath, "uploads");
+                if (!Directory.Exists(UploadsFolder))
                 {
-                    SqlCommand cmd = new SqlCommand("sp_AddOrUpdate", con);
-                    cmd.CommandType = CommandType.StoredProcedure;
-                    cmd.Parameters.AddWithValue("@TaskID",task.TaskID);
-                    cmd.Parameters.AddWithValue("@TaskTitle", task.TaskTitle);
-                    cmd.Parameters.AddWithValue("@TaskDescription", task.TaskDescription);
-                    cmd.Parameters.AddWithValue("@TaskDueDate", task.TaskDueDate);
-                    cmd.Parameters.AddWithValue("@TaskStatus", task.TaskStatus);
-                    cmd.Parameters.AddWithValue("@TaskRemarks", task.TaskRemarks);
-                    cmd.Parameters.AddWithValue("@UserName", task.CreatedBy);
-                    cmd.Parameters.AddWithValue("@UserId",task.CreatedById);
-                    con.Open();
-                    cmd.ExecuteNonQuery();
+                    Directory.CreateDirectory(UploadsFolder);
+                }
+                string UniqueFileName = Guid.NewGuid().ToString() + "_" + task.TaskProof.FileName;
+                string FilePath = Path.Combine(UploadsFolder, UniqueFileName);
+                using (var filestream = new FileStream(FilePath, FileMode.Create))
+                {
+                    task.TaskProof.CopyTo(filestream);
+                    ImgePath = "/uploads/" + UniqueFileName;
                 }
             }
-            catch (Exception ex)
+            using (SqlConnection con = new SqlConnection(_connStr))
             {
-                Console.WriteLine(ex.Message);
+                SqlCommand cmd = new SqlCommand("sp_AddOrUpdate", con);
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.Parameters.AddWithValue("@TaskID", task.TaskID);
+                cmd.Parameters.AddWithValue("@TaskTitle", task.TaskTitle);
+                cmd.Parameters.AddWithValue("@TaskDescription", task.TaskDescription);
+                cmd.Parameters.AddWithValue("@TaskDueDate", task.TaskDueDate);
+                cmd.Parameters.AddWithValue("@TaskStatus", task.TaskStatus);
+                cmd.Parameters.AddWithValue("@TaskRemarks", task.TaskRemarks);
+                cmd.Parameters.AddWithValue("@UserName", task.CreatedBy);
+                cmd.Parameters.AddWithValue("@UserId", task.CreatedById);
+                cmd.Parameters.AddWithValue("@TaskProofPath", (object)ImgePath ?? DBNull.Value);
+                con.Open();
+                cmd.ExecuteNonQuery();
             }
         }
 
