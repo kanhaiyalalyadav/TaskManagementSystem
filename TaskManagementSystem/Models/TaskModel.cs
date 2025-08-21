@@ -14,6 +14,8 @@
         public int CreatedById { get; set; } = 1;
         public string LastUpdatedBy { get; set; }
         public int? LastUpdatedById { get; set; } = 1;
+        public IFormFile? TaskProof {  get; set; }
+        public string ? TaskProofPath { get; set; }
     }
 
 }
